@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import AppLayout from "../../components/AppLayout";
+import { supabase } from "../../lib/supabase";
 
 type Message = {
   id: number;
@@ -29,29 +30,69 @@ export default function AssistantPage() {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  
+const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  event.preventDefault();
 
-    const content = message.trim();
-    if (!content) return;
+  const content = message.trim();
+  if (!content) return;
+
+  setMessage("");
+
+  setMessages((previous) => [
+    ...previous,
+    {
+      id: Date.now(),
+      role: "user",
+      content,
+    },
+  ]);
+
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+
+    if (!session) {
+      throw new Error("Session expirée. Veuillez vous reconnecter.");
+    }
+
+    const response = await fetch("/api/assistant/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ message: content }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Une erreur est survenue.");
+    }
 
     setMessages((previous) => [
       ...previous,
       {
         id: Date.now(),
-        role: "user",
-        content,
-      },
-      {
-        id: Date.now() + 1,
         role: "assistant",
-        content:
-          "L'interface est prête ! La connexion au moteur d'intelligence artificielle sera ajoutée dans une prochaine étape.",
+        content: data.reply,
       },
     ]);
+  } catch (error) {
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: Date.now(),
+        role: "assistant",
+        content:
+          error instanceof Error
+            ? error.message
+            : "Impossible de contacter l'assistant.",
+      },
+    ]);
+  }
+};
 
-    setMessage("");
-  };
 
   return (
     <AppLayout>
