@@ -65,13 +65,14 @@ const priorityLabels: Record<TaskAction["priority"], string> = {
 
 export default function AssistantPage() {
   const [message, setMessage] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
-
+const [messages, setMessages] = useState<Message[]>([]);
+const [processingActionId, setProcessingActionId] = useState<number | null>(null);
   
 const handleActionDecision = async (
   messageId: number,
   decision: "confirmed" | "cancelled"
 ) => {
+  if (processingActionId !== null) return;
   if (decision === "cancelled") {
     setMessages((previous) =>
       previous.map((item) =>
@@ -87,7 +88,9 @@ const handleActionDecision = async (
 
   if (!targetMessage?.action) return;
 
-  try {
+setProcessingActionId(messageId);
+
+try {
     setMessages((previous) =>
       previous.map((item) =>
         item.id === messageId
@@ -130,7 +133,7 @@ const handleActionDecision = async (
           : item
       )
     );
-  } catch (error) {
+    } catch (error) {
     setMessages((previous) =>
       previous.map((item) =>
         item.id === messageId
@@ -145,6 +148,8 @@ const handleActionDecision = async (
           : item
       )
     );
+  } finally {
+    setProcessingActionId(null);
   }
 };
 
@@ -413,25 +418,27 @@ const handleActionDecision = async (
                               <div className="flex flex-col gap-2 pt-1 sm:flex-row">
                                 <button
                                   type="button"
+                                  disabled={processingActionId !== null}
                                   onClick={() =>
                                     handleActionDecision(item.id, "confirmed")
                                   }
-                                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#172d4d] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#29466b]"
+                                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#172d4d] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#29466b] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <Check size={16} />
-                                  Confirmer
+                                  {processingActionId === item.id ? "Création en cours..." : "Confirmer"}
                                 </button>
 
                                 <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleActionDecision(item.id, "cancelled")
-                                  }
-                                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#dce2ea] px-4 py-3 text-sm font-medium text-[#697586] transition hover:bg-[#f5f7fa]"
-                                >
-                                  <X size={16} />
-                                  Annuler
-                                </button>
+  type="button"
+  disabled={processingActionId !== null}
+  onClick={() =>
+    handleActionDecision(item.id, "cancelled")
+  }
+  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#dce2ea] px-4 py-3 text-sm font-medium text-[#697586] transition hover:bg-[#f5f7fa] disabled:cursor-not-allowed disabled:opacity-50"
+>
+  <X size={16} />
+  Annuler
+</button>
                               </div>
                             )}
                           </div>
