@@ -2,7 +2,21 @@
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+type TaskAction = {
+  type: "create_task";
+  property_id: string;
+  unit_id: string | null;
+  title: string;
+  description: string | null;
+  category: "cleaning" | "maintenance" | "preparation" | "supplies" | "other";
+  priority: "low" | "normal" | "high" | "critical";
+  due_at: string | null;
+};
 
+type AssistantResponse = {
+  reply: string;
+  action: TaskAction | null;
+};
 export async function POST(request: Request) {
   try {
     // 1. Récupérer le jeton de connexion
@@ -201,12 +215,13 @@ const propertyContext = properties?.length
   ? properties
       .map(
         (property) =>
-          `- ${property.name} (fuseau horaire : ${
+          `- ID : ${property.id} | Nom : ${property.name} | Fuseau horaire : ${
             property.timezone || "non renseigné"
-          })`
+          }`
       )
       .join("\n")
   : "Aucun établissement accessible pour le moment.";
+
 const unitContext = units?.length
   ? units
       .map((unit) => {
@@ -214,9 +229,9 @@ const unitContext = units?.length
           (item) => item.id === unit.property_id
         );
 
-        return `- ${unit.name} (établissement : ${
+        return `- ID : ${unit.id} | Nom : ${unit.name} | ID établissement : ${unit.property_id} | Établissement : ${
           property?.name || "inconnu"
-        })`;
+        }`;
       })
       .join("\n")
   : "Aucun logement enregistré pour le moment.";
@@ -226,58 +241,135 @@ const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
+
 const response = await openai.responses.create({
   model: "gpt-5.4-mini",
   instructions: `
-Tu es l'intelligence opérationnelle de Domestate, une plateforme de gestion d'établissements d'hébergement.
+Tu es l'intelligence opérationnelle de Domestate.
+
 Date et heure actuelles : ${currentDateTime}
 
-Règles d'analyse des tâches :
-
-PRIORITÉS :
-- "low" signifie priorité basse.
-- "normal" signifie priorité normale.
-- "high" signifie priorité haute.
-- "critical" signifie priorité critique.
-
-ANALYSE :
-- Une tâche critique doit attirer une attention particulière.
-- Une tâche haute doit être traitée en priorité.
-- Une tâche normale doit être traitée selon son échéance et son importance.
-- Une tâche basse peut être planifiée lorsqu'il y a moins d'urgence.
-- Une tâche non terminée dont l'échéance est passée est en retard.
-- Une tâche terminée ne doit jamais être signalée comme urgente ou en retard.
-- Une tâche sans échéance ne peut pas être déclarée en retard.
-- Une échéance proche peut rendre une tâche prioritaire, même si sa priorité initiale est normale ou basse.
-- Analyse toujours ensemble la priorité, le statut et l'échéance.
-- Ne modifie jamais arbitrairement la priorité définie par l'utilisateur.
-- Explique clairement pourquoi tu recommandes de traiter une tâche en priorité.
-- Ne confonds jamais priorité critique et tâche en retard.
 Tu réponds en français, avec un ton professionnel, naturel et clair.
 
-Tu disposes des informations suivantes sur les établissements accessibles à l'utilisateur connecté :
+RÈGLES D'ANALYSE :
+- low = priorité basse.
+- normal = priorité normale.
+- high = priorité haute.
+- critical = priorité critique.
+- Une tâche non terminée dont l'échéance est passée est en retard.
+- Une tâche terminée ne doit jamais être considérée comme urgente.
+- Une tâche sans échéance ne peut pas être déclarée en retard.
+- Analyse ensemble la priorité, le statut et l'échéance.
+- Ne modifie jamais arbitrairement une priorité existante.
 
+GESTION DES ACTIONS :
+- Tu peux proposer une création de tâche si l'utilisateur la demande explicitement ou accepte une recommandation.
+- Une simple recommandation ne constitue pas une autorisation de création.
+- Ne prétends jamais avoir enregistré une tâche.
+- Seule une confirmation dans l'interface Domestate permettra son enregistrement.
+- Si l'établissement n'est pas clairement identifié, demande une précision et laisse action à null.
+- Utilise uniquement les identifiants présents dans les données fournies.
+- N'invente jamais d'identifiant, de date ou d'information.
+- Si une information facultative manque, utilise null.
+- Pour une création demandée, prépare un titre clair, une catégorie adaptée et une priorité cohérente.
+- Si aucune création n'est demandée, action doit être null.
+
+ÉTABLISSEMENTS :
 ${propertyContext}
 
-Logements accessibles :
+LOGEMENTS :
 ${unitContext}
 
-Réservations enregistrées :
+RÉSERVATIONS :
 ${reservationContext}
 
-Tâches enregistrées :
+TÂCHES :
 ${taskContext}
 
-Utilise ces informations pour répondre aux questions.
-Ne prétends jamais connaître une donnée qui ne t'a pas été fournie.
+Distingue les faits confirmés des hypothèses.
 Si une information te manque, indique-le clairement.
 `,
   input: message,
+  text: {
+    format: {
+      type: "json_schema",
+      name: "domestate_assistant_response",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: {
+          reply: {
+            type: "string",
+          },
+          action: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  type: {
+                    type: "string",
+                    enum: ["create_task"],
+                  },
+                  property_id: {
+                    type: "string",
+                  },
+                  unit_id: {
+                    type: ["string", "null"],
+                  },
+                  title: {
+                    type: "string",
+                  },
+                  description: {
+                    type: ["string", "null"],
+                  },
+                  category: {
+                    type: "string",
+                    enum: [
+                      "cleaning",
+                      "maintenance",
+                      "preparation",
+                      "supplies",
+                      "other",
+                    ],
+                  },
+                  priority: {
+                    type: "string",
+                    enum: ["low", "normal", "high", "critical"],
+                  },
+                  due_at: {
+                    type: ["string", "null"],
+                  },
+                },
+                required: [
+                  "type",
+                  "property_id",
+                  "unit_id",
+                  "title",
+                  "description",
+                  "category",
+                  "priority",
+                  "due_at",
+                ],
+                additionalProperties: false,
+              },
+              {
+                type: "null",
+              },
+            ],
+          },
+        },
+        required: ["reply", "action"],
+        additionalProperties: false,
+      },
+    },
+  },
 });
 
-    return NextResponse.json({
-      reply: response.output_text,
-    });
+const assistantResult = JSON.parse(
+  response.output_text
+) as AssistantResponse;
+
+return NextResponse.json(assistantResult);
 
   } catch (error) {
   console.error("Erreur assistant IA :", error);

@@ -9,14 +9,36 @@ import {
   Bot,
   User,
   ArrowUpRight,
+  Check,
+  X,
+  ClipboardList,
 } from "lucide-react";
 import AppLayout from "../../components/AppLayout";
 import { supabase } from "../../lib/supabase";
+
+type TaskAction = {
+  type: "create_task";
+  property_id: string;
+  unit_id: string | null;
+  title: string;
+  description: string | null;
+  category: "cleaning" | "maintenance" | "preparation" | "supplies" | "other";
+  priority: "low" | "normal" | "high" | "critical";
+  due_at: string | null;
+};
 
 type Message = {
   id: number;
   role: "user" | "assistant";
   content: string;
+  action?: TaskAction | null;
+  actionStatus?: "confirmed" | "cancelled";
+};
+
+type AssistantApiResponse = {
+  reply: string;
+  action: TaskAction | null;
+  error?: string;
 };
 
 const suggestions = [
@@ -26,78 +48,174 @@ const suggestions = [
   "Aide-moi à organiser ma journée",
 ];
 
+const categoryLabels: Record<TaskAction["category"], string> = {
+  cleaning: "Ménage",
+  maintenance: "Maintenance",
+  preparation: "Préparation",
+  supplies: "Approvisionnement",
+  other: "Autre",
+};
+
+const priorityLabels: Record<TaskAction["priority"], string> = {
+  low: "Faible",
+  normal: "Normale",
+  high: "Élevée",
+  critical: "Critique",
+};
+
 export default function AssistantPage() {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
 
   
-const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-  event.preventDefault();
+const handleActionDecision = async (
+  messageId: number,
+  decision: "confirmed" | "cancelled"
+) => {
+  if (decision === "cancelled") {
+    setMessages((previous) =>
+      previous.map((item) =>
+        item.id === messageId
+          ? { ...item, actionStatus: "cancelled" }
+          : item
+      )
+    );
+    return;
+  }
 
-  const content = message.trim();
-  if (!content) return;
+  const targetMessage = messages.find((item) => item.id === messageId);
 
-  setMessage("");
-
-  setMessages((previous) => [
-    ...previous,
-    {
-      id: Date.now(),
-      role: "user",
-      content,
-    },
-  ]);
+  if (!targetMessage?.action) return;
 
   try {
-    const { data: { session } } = await supabase.auth.getSession();
+    setMessages((previous) =>
+      previous.map((item) =>
+        item.id === messageId
+          ? { ...item, actionStatus: undefined }
+          : item
+      )
+    );
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
     if (!session) {
       throw new Error("Session expirée. Veuillez vous reconnecter.");
     }
 
-    const response = await fetch("/api/assistant/chat", {
+    const response = await fetch("/api/assistant/actions/confirm", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session.access_token}`,
       },
-      body: JSON.stringify({ message: content }),
+      body: JSON.stringify({ action: targetMessage.action }),
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Une erreur est survenue.");
+      throw new Error(data.error || "Impossible de créer la tâche.");
     }
 
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: Date.now(),
-        role: "assistant",
-        content: data.reply,
-      },
-    ]);
+    setMessages((previous) =>
+      previous.map((item) =>
+        item.id === messageId
+          ? {
+              ...item,
+              actionStatus: "confirmed",
+              content: `${item.content}\n\n${data.message}`,
+            }
+          : item
+      )
+    );
   } catch (error) {
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: Date.now(),
-        role: "assistant",
-        content:
-          error instanceof Error
-            ? error.message
-            : "Impossible de contacter l'assistant.",
-      },
-    ]);
+    setMessages((previous) =>
+      previous.map((item) =>
+        item.id === messageId
+          ? {
+              ...item,
+              content: `${item.content}\n\nErreur : ${
+                error instanceof Error
+                  ? error.message
+                  : "Impossible de créer la tâche."
+              }`,
+            }
+          : item
+      )
+    );
   }
 };
 
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const content = message.trim();
+    if (!content) return;
+
+    setMessage("");
+
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: Date.now(),
+        role: "user",
+        content,
+      },
+    ]);
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session) {
+        throw new Error("Session expirée. Veuillez vous reconnecter.");
+      }
+
+      const response = await fetch("/api/assistant/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ message: content }),
+      });
+
+      const data: AssistantApiResponse = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Une erreur est survenue.");
+      }
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: Date.now(),
+          role: "assistant",
+          content: data.reply,
+          action: data.action ?? null,
+        },
+      ]);
+    } catch (error) {
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: Date.now(),
+          role: "assistant",
+          content:
+            error instanceof Error
+              ? error.message
+              : "Impossible de contacter l'assistant.",
+        },
+      ]);
+    }
+  };
 
   return (
     <AppLayout>
       <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1600px] flex-col px-4 pb-28 pt-8 sm:px-6 sm:pt-10 lg:px-12 lg:pb-10 xl:px-16">
-
         <section className="mb-8">
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#172d4d] text-white shadow-lg shadow-[#172d4d]/15">
@@ -116,7 +234,6 @@ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         </section>
 
         <section className="flex flex-1 flex-col overflow-hidden rounded-3xl border border-[#e2e7ef] bg-white shadow-sm">
-
           <div className="flex items-center justify-between border-b border-[#edf0f4] px-5 py-4 sm:px-7">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f0f4f9] text-[#29466b]">
@@ -125,7 +242,7 @@ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
 
               <div>
                 <p className="text-sm font-semibold text-[#172d4d]">
-                  Gîte Assistant
+                  Domestate
                 </p>
                 <p className="mt-0.5 text-xs text-[#8993a2]">
                   Votre espace de conversation
@@ -143,10 +260,8 @@ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
           </div>
 
           <div className="flex flex-1 flex-col justify-center px-5 py-10 sm:px-10">
-
             {messages.length === 0 ? (
               <div className="mx-auto w-full max-w-2xl text-center">
-
                 <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-[#172d4d] to-[#5279a8] text-white shadow-xl shadow-[#172d4d]/15">
                   <Sparkles size={30} strokeWidth={1.5} />
                 </div>
@@ -199,14 +314,129 @@ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
                       )}
                     </div>
 
-                    <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-7 ${
-                        item.role === "assistant"
-                          ? "border border-[#e2e7ef] bg-[#fafbfc] text-[#39465a]"
-                          : "bg-[#172d4d] text-white"
-                      }`}
-                    >
-                      {item.content}
+                    <div className="flex max-w-[85%] flex-col gap-3">
+                      <div
+                        className={`rounded-2xl px-4 py-3 text-sm leading-7 ${
+                          item.role === "assistant"
+                            ? "border border-[#e2e7ef] bg-[#fafbfc] text-[#39465a]"
+                            : "bg-[#172d4d] text-white"
+                        }`}
+                      >
+                        {item.content}
+                      </div>
+
+                      {item.action && (
+                        <div className="overflow-hidden rounded-2xl border border-[#dce4ee] bg-white shadow-sm">
+                          <div className="flex items-center gap-3 border-b border-[#edf0f4] bg-[#f7f9fc] px-4 py-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e8eef6] text-[#29466b]">
+                              <ClipboardList size={18} />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-[#172d4d]">
+                                Proposition de tâche
+                              </p>
+                              <p className="text-xs text-[#8993a2]">
+                                Vérifiez les informations avant validation.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-4 p-4">
+                            <div>
+                              <p className="text-xs font-medium uppercase tracking-wide text-[#8993a2]">
+                                Intitulé
+                              </p>
+                              <p className="mt-1 text-sm font-semibold text-[#172d4d]">
+                                {item.action.title}
+                              </p>
+                            </div>
+
+                            {item.action.description && (
+                              <div>
+                                <p className="text-xs font-medium uppercase tracking-wide text-[#8993a2]">
+                                  Description
+                                </p>
+                                <p className="mt-1 text-sm leading-6 text-[#536174]">
+                                  {item.action.description}
+                                </p>
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-2 gap-3">
+                              <div className="rounded-xl bg-[#f7f9fc] p-3">
+                                <p className="text-xs text-[#8993a2]">
+                                  Catégorie
+                                </p>
+                                <p className="mt-1 text-sm font-medium text-[#29466b]">
+                                  {categoryLabels[item.action.category]}
+                                </p>
+                              </div>
+
+                              <div className="rounded-xl bg-[#f7f9fc] p-3">
+                                <p className="text-xs text-[#8993a2]">
+                                  Priorité
+                                </p>
+                                <p className="mt-1 text-sm font-medium text-[#29466b]">
+                                  {priorityLabels[item.action.priority]}
+                                </p>
+                              </div>
+                            </div>
+
+                            {item.action.due_at && (
+                              <div>
+                                <p className="text-xs font-medium uppercase tracking-wide text-[#8993a2]">
+                                  Échéance
+                                </p>
+                                <p className="mt-1 text-sm text-[#39465a]">
+                                  {new Date(item.action.due_at).toLocaleString(
+                                    "fr-FR",
+                                    {
+                                      dateStyle: "long",
+                                      timeStyle: "short",
+                                    }
+                                  )}
+                                </p>
+                              </div>
+                            )}
+
+                            {item.actionStatus === "confirmed" ? (
+  <div className="flex items-center gap-2 rounded-xl bg-[#edf3f9] px-3 py-3 text-sm font-medium text-[#29466b]">
+    <Check size={17} />
+    Tâche créée avec succès dans Domestate !
+  </div>
+                            ) : item.actionStatus === "cancelled" ? (
+                              <div className="flex items-center gap-2 rounded-xl bg-[#f5f6f8] px-3 py-3 text-sm font-medium text-[#697586]">
+                                <X size={17} />
+                                Proposition annulée.
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleActionDecision(item.id, "confirmed")
+                                  }
+                                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#172d4d] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#29466b]"
+                                >
+                                  <Check size={16} />
+                                  Confirmer
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleActionDecision(item.id, "cancelled")
+                                  }
+                                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#dce2ea] px-4 py-3 text-sm font-medium text-[#697586] transition hover:bg-[#f5f7fa]"
+                                >
+                                  <X size={16} />
+                                  Annuler
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -238,7 +468,7 @@ const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
             </form>
 
             <p className="mt-3 text-center text-[11px] text-[#a0a9b5]">
-              Version interface — connexion IA à venir.
+              Assistant opérationnel Domestate.
             </p>
           </div>
         </section>
