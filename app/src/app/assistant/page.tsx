@@ -32,7 +32,7 @@ type Message = {
   role: "user" | "assistant";
   content: string;
   action?: TaskAction | null;
-  actionStatus?: "confirmed" | "cancelled";
+  actionStatus?: "confirmed" | "cancelled" | "error";
 };
 
 type AssistantApiResponse = {
@@ -134,20 +134,36 @@ try {
       )
     );
     } catch (error) {
-    setMessages((previous) =>
-      previous.map((item) =>
-        item.id === messageId
-          ? {
-              ...item,
-              content: `${item.content}\n\nErreur : ${
-                error instanceof Error
-                  ? error.message
-                  : "Impossible de créer la tâche."
-              }`,
-            }
-          : item
-      )
+  const errorMessage = {
+    id: Date.now(),
+    role: "assistant" as const,
+    content:
+  error instanceof Error && error.message === "Load failed"
+    ? "Je suis désolée, la connexion a été interrompue. Ta tâche n'a pas pu être créée. Vérifie ta connexion puis réessaie."
+    : error instanceof Error
+      ? `Je suis désolée, je n'ai pas réussi à créer cette tâche. ${error.message} Tu peux réessayer.`
+      : "Je suis désolée, une erreur est survenue lors de la création. Tu peux réessayer.",
+  };
+
+  setMessages((previous) => {
+    const messageIndex = previous.findIndex(
+      (item) => item.id === messageId
     );
+
+    if (messageIndex === -1) {
+      return [...previous, errorMessage];
+    }
+
+    return [
+  ...previous.slice(0, messageIndex),
+  {
+    ...previous[messageIndex],
+    actionStatus: "error" as const,
+  },
+  errorMessage,
+  ...previous.slice(messageIndex + 1),
+];
+  });
   } finally {
     setProcessingActionId(null);
   }
@@ -203,21 +219,21 @@ try {
           action: data.action ?? null,
         },
       ]);
-    } catch (error) {
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: Date.now(),
-          role: "assistant",
-          content:
-            error instanceof Error
-              ? error.message
-              : "Impossible de contacter l'assistant.",
-        },
-      ]);
-    }
-  };
-
+    
+} catch (error) {
+  setMessages((previous) => [
+    ...previous,
+    {
+      id: Date.now(),
+      role: "assistant",
+      content:
+        error instanceof Error
+          ? error.message
+          : "Impossible de contacter l'assistant.",
+    },
+  ]);
+}
+};
   return (
     <AppLayout>
       <div className="mx-auto flex min-h-[calc(100vh-100px)] max-w-[1600px] flex-col px-4 pb-28 pt-8 sm:px-6 sm:pt-10 lg:px-12 lg:pb-10 xl:px-16">
@@ -425,7 +441,11 @@ try {
                                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#172d4d] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#29466b] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   <Check size={16} />
-                                  {processingActionId === item.id ? "Création en cours..." : "Confirmer"}
+                                  {processingActionId === item.id
+  ? "Création en cours..."
+  : item.actionStatus === "error"
+    ? "Réessayer"
+    : "Confirmer"}
                                 </button>
 
                                 <button
