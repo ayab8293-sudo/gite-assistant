@@ -21,7 +21,7 @@ import OrganizationForm from "./OrganizationForm";
 type DashboardTask = {
   id: string;
   title: string;
-  due_at: string;
+  due_at: string | null;
   status: string;
   property_id: string;
   unit_id: string | null;
@@ -317,16 +317,20 @@ useEffect(() => {
     let tasksQuery = supabase
       .from("tasks")
       .select("id, title, due_at, status, property_id, unit_id")
-      .gte("due_at", now.toISOString())
-      .in("status", ["pending", "in_progress"]);
+      
+.or(
+  `due_at.is.null,due_at.lte.${new Date(
+    now.getTime() + 7 * 24 * 60 * 60 * 1000
+  ).toISOString()}`
+)
+.in("status", ["pending", "in_progress", "completed"]);
 
     if (selectedPropertyId !== "all") {
       tasksQuery = tasksQuery.eq("property_id", selectedPropertyId);
     }
 
     const { data, error } = await tasksQuery
-      .order("due_at", { ascending: true })
-      .limit(5);
+  .order("due_at", { ascending: true });
 
     if (error) {
       console.error("Erreur chargement tâches :", error.message);
@@ -590,8 +594,8 @@ return (
   </div>
 </section>
 
-       <section className="mt-6 grid gap-4 sm:mt-8 sm:gap-6 lg:grid-cols-3">
-        <div className="group relative overflow-hidden rounded-3xl border border-[#e9edf2] bg-white p-5 shadow-[0_6px_28px_rgba(16,30,51,0.04)] transition-all duration-300 hover:border-[#c5d2e2] hover:shadow-[0_16px_40px_rgba(16,30,51,0.08)] sm:p-7 lg:col-span-2">
+       <section className="mt-6 flex flex-col gap-4 sm:mt-8 sm:gap-6">
+        <div className="order-2 group relative overflow-hidden rounded-3xl border border-[#e9edf2] bg-white p-5 shadow-[0_6px_28px_rgba(16,30,51,0.04)] transition-all duration-300 hover:border-[#c5d2e2] hover:shadow-[0_16px_40px_rgba(16,30,51,0.08)] sm:p-7">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-semibold tracking-[-0.04em] text-[#101e33] sm:text-2xl">
   Prochaines tâches
@@ -601,86 +605,136 @@ return (
 </span>
             </div>
 
-              <div className="mt-7 space-y-4">
-  {todayTasks.length === 0 ? (
-    <p className="text-sm text-gray-500">
-      Aucune tâche prévue aujourd'hui.
-    </p>
-  ) : (
-    todayTasks.map((task) => (
-      <div
-        key={task.id}
-        className="group/task flex flex-col gap-3 rounded-2xl border border-[#edf0f3] bg-[#fcfdfe] px-4 py-4 shadow-[0_2px_10px_rgba(16,30,51,0.025)] transition-all duration-300 hover:border-[#d5e0ed] hover:bg-white hover:shadow-[0_8px_22px_rgba(16,30,51,0.06)] sm:flex-row sm:items-center sm:px-5"
-      >
-        <span className="shrink-0 rounded-xl border border-[#e5eaf0] bg-[#f5f7fa] px-3.5 py-3 text-xs font-semibold tracking-tight tabular-nums text-[#29466b] transition-colors duration-200 group-hover/task:bg-[#edf2f8]">
-          {new Date(task.due_at).toLocaleString("fr-FR", {
-  day: "2-digit",
-  month: "long",
-  hour: "2-digit",
-  minute: "2-digit",
-})}
-        </span>
+              
+<div className="mt-7 space-y-6">
+  {[
+    {
+      status: "pending",
+      title: "En attente",
+      description: "Les tâches à effectuer.",
+      dot: "bg-[#a5b4c7]",
+    },
+    {
+      status: "in_progress",
+      title: "En cours",
+      description: "Les tâches actuellement réalisées.",
+      dot: "bg-[#5279a8]",
+    },
+    {
+      status: "completed",
+      title: "Terminées",
+      description: "L'historique des tâches réalisées.",
+      dot: "bg-[#29466b]",
+    },
+  ].map((group) => {
+    const groupTasks = todayTasks.filter(
+      (task) => task.status === group.status
+    );
 
-        <div className="flex-1">
-          <p className="text-[15px] font-semibold tracking-[-0.02em] text-[#172d4d] sm:text-base">
-  {task.title}
-</p>
-
-<p className="mt-1 text-xs leading-5 text-[#858e9b] sm:text-[13px]">
-    Établissement :{" "}
-    {dashboardProperties.find(
-      (property) => property.id === task.property_id
-    )?.name ?? "Établissement inconnu"}
-  </p>
-
-  <p className="mt-1 text-[11px] leading-5 text-[#8993a3] sm:text-xs">
-    Logement :{" "}
-    {dashboardUnits.find(
-      (unit) => unit.id === task.unit_id
-    )?.name ?? "Non précisé"}
-  </p>
-</div>
-
-        <div className="flex flex-wrap items-center gap-2">
-  <span className="w-fit rounded-full border border-[#e2e8f0] bg-[#f4f6f9] px-3.5 py-2 text-[10px] font-semibold tracking-[0.06em] text-[#45658c]">
-    {task.status === "pending"
-      ? "À effectuer"
-      : task.status === "in_progress"
-        ? "En cours"
-        : "Terminée"}
-  </span>
-
-  {task.status === "pending" && (
-    <button
-      onClick={() =>
-        updateDashboardTaskStatus(task.id, "in_progress")
-      }
-      className="rounded-xl border border-[#dce5f0] bg-white px-4 py-2.5 text-xs font-semibold tracking-tight text-[#29466b] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9fb5cf] hover:bg-[#f5f8fc] hover:shadow-sm"
-    >
-      Commencer
-    </button>
-  )}
-
-  {task.status === "in_progress" && (
-    <button
-      onClick={() =>
-        updateDashboardTaskStatus(task.id, "completed")
-      }
-      className="rounded-xl border border-[#d5e7dd] bg-white px-4 py-2.5 text-xs font-semibold tracking-tight text-[#27845d] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#a8d0ba] hover:bg-[#f1f8f4] hover:shadow-sm"
-    >
-      Terminer
-    </button>
-  )}
-</div>
-      </div>
-    ))
-  )}
-
-</div>
-
+    return (
+      <div key={group.status} className="space-y-3">
+        <div className="flex items-center justify-between rounded-xl border border-[#e2e7ef] bg-[#f5f7fa] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <span className={`h-3 w-3 rounded-full ${group.dot}`} />
+            <div>
+              <h4 className="text-base font-bold tracking-tight text-[#172d4d]">
+                {group.title}
+              </h4>
+              <p className="mt-0.5 text-xs text-[#718096]">
+                {group.description}
+              </p>
+            </div>
           </div>
 
-<div className="relative overflow-hidden rounded-3xl border border-[#29466b] bg-gradient-to-br from-[#101e33] via-[#172d4d] to-[#29466b] p-6 sm:p-7 text-white shadow-[0_12px_35px_rgba(16,30,51,0.16)] transition-all duration-300 hover:shadow-[0_18px_42px_rgba(16,30,51,0.22)]">
+          <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-[#172d4d] px-2 text-sm font-semibold text-white">
+            {groupTasks.length}
+          </span>
+        </div>
+
+        {groupTasks.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[#e2e7ef] px-4 py-4 text-sm text-[#8993a3]">
+            Aucune tâche dans cette rubrique.
+          </p>
+        ) : (
+          groupTasks.map((task) => (
+            <div
+              key={task.id}
+              className="group/task flex flex-col gap-3 rounded-2xl border border-[#edf0f3] bg-[#fcfdfe] px-4 py-4 shadow-[0_2px_10px_rgba(16,30,51,0.025)] transition-all duration-300 hover:border-[#d5e0ed] hover:bg-white hover:shadow-[0_8px_22px_rgba(16,30,51,0.06)] sm:flex-row sm:items-center sm:px-5"
+            >
+              <span className="shrink-0 rounded-xl border border-[#e5eaf0] bg-[#f5f7fa] px-3.5 py-3 text-xs font-semibold tracking-tight tabular-nums text-[#29466b] transition-colors duration-200 group-hover/task:bg-[#edf2f8]">
+                {task.due_at
+                  ? new Date(task.due_at).toLocaleString("fr-FR", {
+                      day: "2-digit",
+                      month: "long",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "Sans échéance"}
+              </span>
+
+              <div className="flex-1">
+                <p className="text-[15px] font-semibold tracking-[-0.02em] text-[#172d4d] sm:text-base">
+                  {task.title}
+                </p>
+
+                <p className="mt-1 text-xs leading-5 text-[#858e9b] sm:text-[13px]">
+                  Établissement :{" "}
+                  {dashboardProperties.find(
+                    (property) => property.id === task.property_id
+                  )?.name ?? "Établissement inconnu"}
+                </p>
+
+                <p className="mt-1 text-[11px] leading-5 text-[#8993a3] sm:text-xs">
+                  Logement :{" "}
+                  {dashboardUnits.find(
+                    (unit) => unit.id === task.unit_id
+                  )?.name ?? "Non précisé"}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-fit rounded-full border border-[#e2e8f0] bg-[#f4f6f9] px-3.5 py-2 text-[10px] font-semibold tracking-[0.06em] text-[#45658c]">
+                  {task.status === "pending"
+                    ? "À effectuer"
+                    : task.status === "in_progress"
+                      ? "En cours"
+                      : "Terminée"}
+                </span>
+
+                {task.status === "pending" && (
+                  <button
+                    onClick={() =>
+                      updateDashboardTaskStatus(task.id, "in_progress")
+                    }
+                    className="rounded-xl border border-[#dce5f0] bg-white px-4 py-2.5 text-xs font-semibold tracking-tight text-[#29466b] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9fb5cf] hover:bg-[#f5f8fc] hover:shadow-sm"
+                  >
+                    Commencer
+                  </button>
+                )}
+
+                {task.status === "in_progress" && (
+                  <button
+                    onClick={() =>
+                      updateDashboardTaskStatus(task.id, "completed")
+                    }
+                    className="rounded-xl border border-[#d5e7dd] bg-white px-4 py-2.5 text-xs font-semibold tracking-tight text-[#27845d] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#a8d0ba] hover:bg-[#f1f8f4] hover:shadow-sm"
+                  >
+                    Terminer
+                  </button>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    );
+  })}
+</div>
+
+</div>
+
+          
+<div className="order-1 relative overflow-hidden rounded-3xl border border-[#29466b] bg-gradient-to-br from-[#101e33] via-[#172d4d] to-[#29466b] p-6 sm:p-7 text-white shadow-[0_12px_35px_rgba(16,30,51,0.16)] transition-all duration-300 hover:shadow-[0_18px_42px_rgba(16,30,51,0.22)]">
   <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-blue-300/10 blur-3xl" />
   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-2xl leading-none text-blue-200 shadow-inner">
     ✦

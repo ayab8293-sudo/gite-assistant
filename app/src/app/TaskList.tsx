@@ -154,10 +154,42 @@ const getAssignedMemberName = (taskId: string) => {
     high: "Haute",
     critical: "Critique",
   };
-
+  const taskGroups = [
+    {
+      status: "pending",
+      title: "En attente",
+      description: "Les tâches à effectuer.",
+    },
+    {
+      status: "in_progress",
+      title: "En cours",
+      description: "Les tâches actuellement réalisées.",
+    },
+    {
+      status: "completed",
+      title: "Terminées",
+      description: "L'historique des tâches réalisées.",
+    },
+  ];
   return labels[priority] ?? priority;
 };
-
+const taskGroups = [
+  {
+    status: "pending",
+    title: "En attente",
+    description: "Les tâches à effectuer.",
+  },
+  {
+    status: "in_progress",
+    title: "En cours",
+    description: "Les tâches actuellement réalisées.",
+  },
+  {
+    status: "completed",
+    title: "Terminées",
+    description: "L'historique des tâches réalisées.",
+  },
+];
   return (
     <section className="mt-5 rounded-2xl border border-[#e2e7ef] bg-white p-5 sm:p-7 shadow-[0_8px_30px_rgba(23,45,77,0.04)] transition-shadow duration-300 hover:shadow-[0_12px_35px_rgba(23,45,77,0.08)]">
       <h2 className="text-xl font-semibold tracking-tight text-[#171d29]">Mes tâches</h2>
@@ -182,58 +214,114 @@ const getAssignedMemberName = (taskId: string) => {
       )}
 
 
-<div className="mt-6 space-y-4">
-        {tasks.map((task) => (
-          <article
-            key={task.id}
-            className="rounded-xl border border-[#e2e7ef] bg-white p-5 transition duration-200 hover:border-[#c5d2e2] hover:shadow-sm"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold tracking-tight text-[#171d29]">{task.title}</h3>
-              <select
-  value={task.status}
-  onChange={(e) => updateTaskStatus(task.id, e.target.value)}
-className="w-full sm:w-auto rounded-xl border border-[#d5dbe4] bg-[#edf2f8] px-3 py-2 text-xs font-medium text-[#29466b] outline-none transition duration-200 focus:border-[#5279a8] focus:ring-2 focus:ring-[#5279a8]/10"
->
-  <option value="pending">En attente</option>
-  <option value="in_progress">En cours</option>
-  <option value="completed">Terminée</option>
-</select>
-            </div>
+<div className="mt-6 space-y-8">
+  {taskGroups.map((group) => {
+    const groupTasks = tasks.filter(
+      (task) => task.status === group.status
+    );
 
-            <p className="mt-3 text-sm text-[#596579]">
-              <strong>Établissement :</strong> {getPropertyName(task.property_id)}
-            </p>
+    return (
+      <div key={group.status}>
+        <div className="mb-4 flex items-center justify-between rounded-xl border border-[#e2e7ef] bg-[#f5f7fa] px-4 py-3">
+  <div className="flex items-center gap-3">
+    <span
+      className={`h-3 w-3 rounded-full ${
+        group.status === "pending"
+          ? "bg-[#a5b4c7]"
+          : group.status === "in_progress"
+            ? "bg-[#5279a8]"
+            : "bg-[#29466b]"
+      }`}
+    />
+    <div>
+      <h3 className="text-base font-bold tracking-tight text-[#172d4d]">
+        {group.title}
+      </h3>
+      <p className="mt-0.5 text-xs text-[#718096]">
+        {group.description}
+      </p>
+    </div>
+  </div>
 
-            <p className="mt-1 text-sm text-[#596579]">
-              <strong>Logement :</strong> {getUnitName(task.unit_id)}
-            </p>
+  <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-[#172d4d] px-2 text-sm font-semibold text-white">
+    {groupTasks.length}
+  </span>
+</div>
 
-            <p className="mt-1 text-sm text-[#596579]" >
-              <strong>Catégorie :</strong> {getCategoryLabel(task.category)}
-            </p>
-<p className="mt-1 text-sm text-[#596579]">
-  <strong>Attribuée à :</strong> {getAssignedMemberName(task.id)}
-</p>
-            <p className="mt-1 text-sm text-[#596579]">
-              <strong>Priorité :</strong> {getPriorityLabel(task.priority)}
-            </p>
+        {groupTasks.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[#dce4ee] p-4 text-sm text-gray-400">
+            Aucune tâche dans cette rubrique.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {groupTasks.map((task) => (
+              <article
+                key={task.id}
+                className="rounded-xl border border-[#e2e7ef] bg-white p-5 transition duration-200 hover:border-[#c5d2e2] hover:shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold text-[#171d29]">
+                    {task.title}
+                  </h3>
 
-            {task.due_at && (
-              <p className="mt-1 text-sm text-[#596579]">
-                <strong>Date limite :</strong>{" "}
-                {new Date(task.due_at).toLocaleString("fr-FR")}
-              </p>
-            )}
+                  <select
+                    value={task.status}
+                    onChange={(e) =>
+                      updateTaskStatus(task.id, e.target.value)
+                    }
+                    className="w-full rounded-xl border border-[#d5dbe4] bg-[#edf2f8] px-3 py-2 text-xs font-medium text-[#29466b] outline-none transition sm:w-auto"
+                  >
+                    <option value="pending">En attente</option>
+                    <option value="in_progress">En cours</option>
+                    <option value="completed">Terminée</option>
+                  </select>
+                </div>
 
-            {task.description && (
-              <p className="mt-2 rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-[#596579]">
-                <strong>Description :</strong> {task.description}
-              </p>
-            )}
-          </article>
-        ))}
+                <p className="mt-3 text-sm text-[#596579]">
+                  <strong>Établissement :</strong>{" "}
+                  {getPropertyName(task.property_id)}
+                </p>
+
+                <p className="mt-1 text-sm text-[#596579]">
+                  <strong>Logement :</strong>{" "}
+                  {getUnitName(task.unit_id)}
+                </p>
+
+                <p className="mt-1 text-sm text-[#596579]">
+                  <strong>Catégorie :</strong>{" "}
+                  {getCategoryLabel(task.category)}
+                </p>
+
+                <p className="mt-1 text-sm text-[#596579]">
+                  <strong>Attribuée à :</strong>{" "}
+                  {getAssignedMemberName(task.id)}
+                </p>
+
+                <p className="mt-1 text-sm text-[#596579]">
+                  <strong>Priorité :</strong>{" "}
+                  {getPriorityLabel(task.priority)}
+                </p>
+
+                {task.due_at && (
+                  <p className="mt-1 text-sm text-[#596579]">
+                    <strong>Date limite :</strong>{" "}
+                    {new Date(task.due_at).toLocaleString("fr-FR")}
+                  </p>
+                )}
+
+                {task.description && (
+                  <p className="mt-2 rounded-lg bg-slate-50 p-3 text-sm text-[#596579]">
+                    <strong>Description :</strong> {task.description}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
       </div>
+    );
+  })}
+</div>
     </section>
   );
 }
