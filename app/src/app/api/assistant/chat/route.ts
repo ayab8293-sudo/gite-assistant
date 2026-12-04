@@ -108,97 +108,125 @@ if (reservationsError) {
 // Récupérer les tâches accessibles à l'utilisateur
 const { data: tasks, error: tasksError } = await supabase
   .from("tasks")
-  .select("id, title, status, priority, due_at")
+  .select("id, title, status, priority, category, due_at, property_id, unit_id")
   .order("due_at");
 
 if (tasksError) {
   throw tasksError;
 }
+
 // Préparer le contexte des tâches
 const currentDateTime = new Date().toISOString();
-const nowTimestamp = new Date(currentDateTime).getTime();
 
-const taskContext = tasks?.length
-  ? tasks
+const priorityLabels: Record<string, string> = {
+  low: "Basse",
+  normal: "Normale",
+  high: "Haute",
+  critical: "Critique",
+};
+
+const categoryLabels: Record<string, string> = {
+  cleaning: "Nettoyage",
+  maintenance: "Maintenance",
+  preparation: "Préparation",
+  supplies: "Fournitures",
+  other: "Autre",
+};
+
+const unitById = new Map(
+  (units || []).map((unit) => [unit.id, unit])
+);
+
+const propertyById = new Map(
+  (properties || []).map((property) => [property.id, property])
+);
+
+// Éliminer uniquement les doublons ayant exactement
+// le même titre, statut, établissement, logement et horaire.
+const uniqueTasks = Array.from(
+  new Map(
+    (tasks || []).map((task) => {
+      const key = JSON.stringify([
+        task.title.trim().toLowerCase(),
+        task.status,
+        task.property_id || "",
+        task.unit_id || "",
+        task.due_at || "",
+      ]);
+
+      return [key, task] as const;
+    })
+  ).values()
+);
+const formatScheduledTime = (
+  date: string | null,
+  timezone: string
+) => {
+  if (!date) return "non renseignée";
+
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "date invalide";
+  }
+
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: timezone,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsedDate).replace(" à ", " à ");
+};
+const taskContext = uniqueTasks.length
+  ? uniqueTasks
       .map((task) => {
-        const dueTimestamp = task.due_at
-          ? new Date(task.due_at).getTime()
+        const unit = task.unit_id
+          ? unitById.get(task.unit_id)
           : null;
 
-        const isCompleted = task.status === "completed";
-
-        const isValidDueDate =
-          dueTimestamp !== null &&
-          !Number.isNaN(dueTimestamp);
-
-        const isLate =
-          !isCompleted &&
-          isValidDueDate &&
-          dueTimestamp < nowTimestamp;
-
-        const remainingTime = isValidDueDate
-          ? dueTimestamp - nowTimestamp
+        const property = task.property_id
+          ? propertyById.get(task.property_id)
           : null;
 
-        const priorityLabels: Record<string, string> = {
-          low: "Basse",
-          normal: "Normale",
-          high: "Haute",
-          critical: "Critique",
+        const statusLabels: Record<string, string> = {
+          pending: "En attente",
+          in_progress: "En cours",
+          completed: "Terminée",
         };
 
-        const deadlineStatus = !task.due_at
-          ? "Sans échéance"
-          : !isValidDueDate
-          ? "Échéance invalide"
-          : isCompleted
-          ? "Terminée"
-          : isLate
-          ? "EN RETARD"
-          : remainingTime! <= 24 * 60 * 60 * 1000
-          ? "Échéance dans moins de 24 heures"
-          : remainingTime! <= 72 * 60 * 60 * 1000
-          ? "Échéance dans moins de 3 jours"
-          : "Échéance lointaine";
-
-        let recommendedLevel = "À planifier";
-
-        if (isCompleted) {
-          recommendedLevel = "Aucune action nécessaire";
-        } else if (task.priority === "critical") {
-          recommendedLevel = "CRITIQUE";
-        } else if (isLate) {
-          recommendedLevel = "URGENT - EN RETARD";
-        } else if (task.priority === "high") {
-          recommendedLevel = "PRIORITAIRE";
-        } else if (
-          isValidDueDate &&
-          remainingTime! <= 24 * 60 * 60 * 1000
-        ) {
-          recommendedLevel = "URGENT - ÉCHÉANCE PROCHE";
-        } else if (
-          isValidDueDate &&
-          remainingTime! <= 72 * 60 * 60 * 1000
-        ) {
-          recommendedLevel = "À TRAITER PROCHAINEMENT";
-        } else {
-          recommendedLevel =
-            task.priority === "low"
-              ? "FAIBLE PRIORITÉ"
-              : "À PLANIFIER";
-        }
-
         return `- Tâche : ${task.title}
-  | Statut : ${task.status}
-  | Priorité initiale : ${priorityLabels[task.priority] || task.priority}
-  | Échéance : ${task.due_at || "non renseignée"}
-  | Situation : ${deadlineStatus}
-  | Niveau de traitement recommandé : ${recommendedLevel}`;
+  | Statut : ${statusLabels[task.status] || task.status}
+  | Priorité : ${priorityLabels[task.priority] || task.priority}
+  | Catégorie : ${categoryLabels[task.category] || task.category || "Non renseignée"}
+  | Heure prévue d'exécution : ${formatScheduledTime(
+    task.due_at,
+    property?.timezone || "Europe/Paris"
+  )}
+  | Logement : ${unit?.name || "non renseigné"}
+  | Établissement : ${property?.name || "non renseigné"}`;
       })
       .join("\n")
   : "Aucune tâche enregistrée pour le moment.";
 
-// Préparer le contexte des réservations
+
+ // Préparer le contexte des réservations
+const getLocalDate = (date: Date, timezone: string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+
+  return `${year}-${month}-${day}`;
+};
+
 const reservationContext = reservations?.length
   ? reservations
       .map((reservation) => {
@@ -206,10 +234,99 @@ const reservationContext = reservations?.length
           (item) => item.id === reservation.unit_id
         );
 
-        return `- Arrivée : ${reservation.check_in} | Départ : ${reservation.check_out} | Logement : ${unit?.name || "inconnu"} | Statut : ${reservation.status}`;
+        const property = properties?.find(
+          (item) => item.id === unit?.property_id
+        );
+
+        const timezone = property?.timezone || "Europe/Paris";
+        const today = getLocalDate(
+          new Date(currentDateTime),
+          timezone
+        );
+
+        let periodStatus = "Statut de période indéterminé";
+
+        if (reservation.status === "cancelled") {
+          periodStatus = "ANNULÉE - ne pas considérer comme un séjour actif";
+        } else if (reservation.check_out < today) {
+          periodStatus = "SÉJOUR PASSÉ";
+        } else if (reservation.check_in > today) {
+          periodStatus = "ARRIVÉE À VENIR";
+        } else {
+          periodStatus =
+            reservation.check_out === today
+              ? "SÉJOUR EN COURS - départ prévu aujourd'hui"
+              : "SÉJOUR EN COURS";
+        }
+
+        return `- Arrivée : ${reservation.check_in}
+  | Départ : ${reservation.check_out}
+  | Logement : ${unit?.name || "inconnu"}
+  | Établissement : ${property?.name || "inconnu"}
+  | Fuseau horaire : ${timezone}
+  | Statut réservation : ${reservation.status}
+  | Situation temporelle : ${periodStatus}`;
       })
       .join("\n")
   : "Aucune réservation enregistrée pour le moment.";
+// 5.1 Détecter les arrivées imminentes et les tâches à vérifier
+const arrivalPreparationAlerts = (reservations || [])
+  .filter((reservation) => {
+    if (reservation.status === "cancelled") return false;
+
+    const unit = units?.find(
+      (item) => item.id === reservation.unit_id
+    );
+
+    const property = properties?.find(
+      (item) => item.id === unit?.property_id
+    );
+
+    const timezone = property?.timezone || "Europe/Paris";
+    const today = getLocalDate(new Date(currentDateTime), timezone);
+
+    const todayDate = new Date(`${today}T12:00:00`);
+    const arrivalDate = new Date(`${reservation.check_in}T12:00:00`);
+
+    const daysUntilArrival = Math.round(
+      (arrivalDate.getTime() - todayDate.getTime()) /
+        (1000 * 60 * 60 * 24)
+    );
+
+    return daysUntilArrival >= 0 && daysUntilArrival <= 2;
+  })
+  .flatMap((reservation) => {
+    const unit = units?.find(
+      (item) => item.id === reservation.unit_id
+    );
+
+    if (!unit) return [];
+
+    const property = properties?.find(
+      (item) => item.id === unit.property_id
+    );
+
+    const openPreparationTasks = (tasks || []).filter(
+      (task) =>
+        task.unit_id === unit.id &&
+        ["pending", "in_progress"].includes(task.status) &&
+        ["cleaning", "preparation"].includes(task.category)
+    );
+
+    if (openPreparationTasks.length === 0) return [];
+
+    return [
+      {
+        property: property?.name || "Établissement inconnu",
+        unit: unit.name,
+        arrivalDate: reservation.check_in,
+        tasks: openPreparationTasks.map((task) => ({
+          title: task.title,
+          status: task.status,
+        })),
+      },
+    ];
+  });
 // 6. Préparer le contexte pour l'IA
 const propertyContext = properties?.length
   ? properties
@@ -235,6 +352,27 @@ const unitContext = units?.length
       })
       .join("\n")
   : "Aucun logement enregistré pour le moment.";
+  const arrivalPreparationContext = arrivalPreparationAlerts.length
+  ? arrivalPreparationAlerts
+      .map((alert) => {
+        const taskList = alert.tasks
+          .map(
+            (task) =>
+              `- ${task.title} (${
+                task.status === "pending" ? "En attente" : "En cours"
+              })`
+          )
+          .join("\n");
+
+        return `ARRIVÉE À SURVEILLER
+Établissement : ${alert.property}
+Logement : ${alert.unit}
+Date d'arrivée : ${alert.arrivalDate}
+Tâches de préparation encore ouvertes :
+${taskList}`;
+      })
+      .join("\n\n")
+  : "Aucune arrivée imminente avec des tâches de préparation encore ouvertes.";
 // 7. Interroger le modèle IA
 // Date et heure actuelles
 const openai = new OpenAI({
@@ -248,7 +386,9 @@ const response = await openai.responses.create({
 Tu es l'intelligence opérationnelle de Domestate.
 
 Date et heure actuelles : ${currentDateTime}
+Contexte des arrivées imminentes et des tâches à vérifier :
 
+${arrivalPreparationContext}
 Tu communiques comme un véritable copilote professionnel.
 
 STYLE DE COMMUNICATION :
@@ -273,15 +413,36 @@ FORMAT DES RÉPONSES :
 - Pour une analyse, présente d'abord le constat principal, puis les points importants et les recommandations.
 - Ne crée pas de longues listes si quelques phrases suffisent.
 - Ne propose pas systématiquement une action à la fin de chaque réponse.
+- Lorsque tu présentes un récapitulatif de tâches, organise toujours les résultats en trois catégories :
+  1. À FAIRE : tâches en attente.
+  2. EN COURS : tâches dont le traitement a commencé.
+  3. TERMINÉES : tâches achevées.
+- Affiche les catégories dans cet ordre.
+- Ne mélange jamais les tâches de statuts différents.
+- Pour les tâches À FAIRE et EN COURS, indique le titre, la priorité et l'heure prévue d'exécution.
+- Pour les tâches TERMINÉES, affiche uniquement le titre.
+- N'affiche pas l'heure prévue d'exécution des tâches terminées.
+- Ne présente jamais une tâche terminée comme une intervention à effectuer.
+- Si une catégorie ne contient aucune tâche, indique-le clairement.
+- Mets particulièrement en évidence les tâches à faire et celles en cours.
+- Ne présente pas les tâches terminées comme nécessitant une intervention.
+- Privilégie les titres courts, les listes aérées et les informations faciles à parcourir.
+- Lorsqu'un utilisateur demande explicitement une information précise (catégorie, statut, priorité, logement ou établissement), affiche cette information pour toutes les tâches concernées, y compris les tâches terminées.
+- Les demandes explicites de l'utilisateur sont prioritaires sur les règles habituelles d'allègement de présentation.
+- N'omets jamais une information explicitement demandée.
+- Si une information n'est pas renseignée dans les données, indique "Non renseignée" au lieu de la deviner.
 
 RÈGLES D'ANALYSE :
 - low = priorité basse.
 - normal = priorité normale.
 - high = priorité haute.
 - critical = priorité critique.
-- Une tâche non terminée dont l'échéance est passée est en retard.
 - Une tâche terminée ne doit jamais être considérée comme urgente.
-- Une tâche sans échéance ne peut pas être déclarée en retard.
+- due_at représente l'heure prévue d'exécution d'une tâche, et non une date limite.
+- Une heure prévue passée ne signifie pas que la tâche est en retard.
+- Ne déduis jamais qu'une tâche a été oubliée ou non réalisée à partir de son heure prévue.
+- Utilise les heures prévues pour organiser les interventions.
+- Une tâche terminée ne nécessite aucune intervention.
 - Analyse toujours ensemble la priorité, le statut, l'échéance et le contexte des réservations.
 - Une tâche en retard n'est pas automatiquement la plus urgente.
 - Une tâche liée à une arrivée imminente peut devenir prioritaire.
@@ -298,6 +459,28 @@ RÈGLES D'ANALYSE :
 - Ne considère jamais une tâche terminée comme nécessitant une intervention.
 - Si les informations ne permettent pas de déterminer l'urgence, indique-le clairement.
 - Ne modifie jamais arbitrairement une priorité existante.
+- La situation temporelle de chaque réservation est calculée par le système.
+- Fais confiance à la situation temporelle fournie dans les données.
+- Ne présente jamais un séjour passé comme une réservation à venir.
+- Un séjour en cours n'est pas une arrivée future.
+- Une réservation annulée ne doit jamais être considérée comme un séjour actif.
+- Le jour du départ, le séjour reste opérationnellement en cours jusqu'au départ.
+- Identifie les doublons potentiels en comparant le titre, l'établissement, le logement, le statut et l'heure prévue.
+- Un titre identique ne suffit jamais à prouver qu'il s'agit d'un doublon.
+- Si deux tâches ont le même titre mais des heures prévues différentes ou manquantes, signale-les comme doublons potentiels à vérifier.
+- Si deux tâches ont des statuts différents, ne les considère pas automatiquement comme des doublons.
+- N'utilise l'expression "doublon certain" que si toutes les informations permettant d'identifier la même intervention correspondent exactement.
+- En cas de doute, explique pourquoi les tâches semblent similaires sans affirmer qu'elles sont identiques.
+- Ne supprime et ne modifie jamais une tâche sans confirmation explicite de l'utilisateur.
+- Analyse les réservations à venir en les rapprochant des tâches associées au même logement.
+- Lorsqu'une arrivée approche, vérifie si des tâches de préparation sont encore en attente ou en cours dans le logement concerné.
+- Si des tâches de préparation restent à effectuer avant une arrivée, attire l'attention du responsable.
+- Indique clairement le logement concerné, la date d'arrivée et les tâches qui nécessitent une vérification.
+- Ne considère jamais automatiquement une tâche comme oubliée ou non réalisée simplement parce qu'elle est encore en attente.
+- Ne signale pas comme problème une tâche terminée.
+- Ne crée, ne modifie et ne supprime aucune tâche sans instruction ou confirmation appropriée.
+- Distingue toujours les faits constatés des risques potentiels et des recommandations.
+- Ne formule une alerte que si les informations disponibles la justifient.
 
 RECOMMANDATIONS OPÉRATIONNELLES :
 - Ne te contente pas de décrire les problèmes : explique leurs conséquences possibles.
