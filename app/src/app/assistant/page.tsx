@@ -33,11 +33,24 @@ type Message = {
   content: string;
   action?: TaskAction | null;
   actionStatus?: "confirmed" | "cancelled" | "error";
+  operationalAlerts?: OperationalAlert[];
+};
+
+type OperationalAlert = {
+  property: string;
+  unit: string;
+  arrivalDate: string;
+  status: "needs_attention" | "no_open_tasks";
+  tasks: {
+    title: string;
+    status: string;
+  }[];
 };
 
 type AssistantApiResponse = {
   reply: string;
   action: TaskAction | null;
+  operationalAlerts: OperationalAlert[];
   error?: string;
 };
 
@@ -217,6 +230,7 @@ try {
           role: "assistant",
           content: data.reply,
           action: data.action ?? null,
+          operationalAlerts: data.operationalAlerts ?? [],
         },
       ]);
     
@@ -463,10 +477,79 @@ try {
                             )}
                           </div>
                         </div>
-                      )}
+                                            )}
+
+                      {item.operationalAlerts?.map((alert, index) => (
+                        <div
+                          key={`${alert.unit}-${alert.arrivalDate}-${index}`}
+                          className="mt-3 overflow-hidden rounded-2xl border border-[#dce4ee] bg-white shadow-sm"
+                        >
+                          <div className="flex items-center gap-3 border-b border-[#edf0f4] bg-[#f7f9fc] px-4 py-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e8eef6] text-[#29466b]">
+                              <ClipboardList size={18} />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-[#172d4d]">
+                                {alert.status === "needs_attention"
+                                  ? "Préparation à vérifier"
+                                  : "Arrivée à venir"}
+                              </p>
+                              <p className="text-xs text-[#8993a2]">
+                                {alert.property} · {alert.unit}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-3 p-4">
+                            <p className="text-sm text-[#536174]">
+                              Arrivée prévue le{" "}
+                              <span className="font-semibold text-[#172d4d]">
+                                {new Date(
+                                  `${alert.arrivalDate}T12:00:00`
+                                ).toLocaleDateString("fr-FR", {
+                                  day: "numeric",
+                                  month: "long",
+                                  year: "numeric",
+                                })}
+                              </span>
+                            </p>
+
+                            {alert.status === "needs_attention" ? (
+                              <div>
+                                <p className="mb-2 text-sm font-medium text-[#29466b]">
+                                  Tâches encore ouvertes :
+                                </p>
+                                <div className="space-y-2">
+                                  {alert.tasks.map((task, taskIndex) => (
+                                    <div
+                                      key={`${task.title}-${taskIndex}`}
+                                      className="rounded-xl bg-[#f7f9fc] p-3"
+                                    >
+                                      <p className="text-sm font-medium text-[#172d4d]">
+                                        {task.title}
+                                      </p>
+                                      <p className="mt-1 text-xs text-[#8993a2]">
+                                        {task.status === "pending"
+                                          ? "En attente"
+                                          : "En cours"}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="rounded-xl bg-[#f7f9fc] p-3 text-sm text-[#536174]">
+                                Aucune tâche de nettoyage ou de préparation en
+                                attente ou en cours.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ))}
+                                    
               </div>
             )}
           </div>

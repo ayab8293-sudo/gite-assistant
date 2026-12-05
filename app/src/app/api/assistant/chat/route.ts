@@ -13,9 +13,21 @@ type TaskAction = {
   due_at: string | null;
 };
 
+type OperationalAlert = {
+  property: string;
+  unit: string;
+  arrivalDate: string;
+  status: "needs_attention" | "no_open_tasks";
+  tasks: {
+    title: string;
+    status: string;
+  }[];
+};
+
 type AssistantResponse = {
   reply: string;
   action: TaskAction | null;
+  operationalAlerts: OperationalAlert[];
 };
 export async function POST(request: Request) {
   try {
@@ -270,6 +282,7 @@ const reservationContext = reservations?.length
       .join("\n")
   : "Aucune réservation enregistrée pour le moment.";
 // 5.1 Détecter les arrivées imminentes et les tâches à vérifier
+
 const arrivalPreparationAlerts = (reservations || [])
   .filter((reservation) => {
     if (reservation.status === "cancelled") return false;
@@ -295,38 +308,37 @@ const arrivalPreparationAlerts = (reservations || [])
 
     return daysUntilArrival >= 0 && daysUntilArrival <= 2;
   })
-  .flatMap((reservation) => {
+  .map((reservation) => {
     const unit = units?.find(
       (item) => item.id === reservation.unit_id
     );
 
-    if (!unit) return [];
-
     const property = properties?.find(
-      (item) => item.id === unit.property_id
+      (item) => item.id === unit?.property_id
     );
 
     const openPreparationTasks = (tasks || []).filter(
       (task) =>
-        task.unit_id === unit.id &&
+        task.unit_id === unit?.id &&
         ["pending", "in_progress"].includes(task.status) &&
         ["cleaning", "preparation"].includes(task.category)
     );
 
-    if (openPreparationTasks.length === 0) return [];
-
-    return [
-      {
-        property: property?.name || "Établissement inconnu",
-        unit: unit.name,
-        arrivalDate: reservation.check_in,
-        tasks: openPreparationTasks.map((task) => ({
-          title: task.title,
-          status: task.status,
-        })),
-      },
-    ];
+    return {
+      property: property?.name || "Établissement inconnu",
+      unit: unit?.name || "Logement inconnu",
+      arrivalDate: reservation.check_in,
+      status:
+        openPreparationTasks.length > 0
+          ? "needs_attention"
+          : "no_open_tasks",
+      tasks: openPreparationTasks.map((task) => ({
+        title: task.title,
+        status: task.status,
+      })),
+    };
   });
+
 // 6. Préparer le contexte pour l'IA
 const propertyContext = properties?.length
   ? properties
@@ -352,9 +364,18 @@ const unitContext = units?.length
       })
       .join("\n")
   : "Aucun logement enregistré pour le moment.";
-  const arrivalPreparationContext = arrivalPreparationAlerts.length
+  
+const arrivalPreparationContext = arrivalPreparationAlerts.length
   ? arrivalPreparationAlerts
       .map((alert) => {
+        if (alert.status === "no_open_tasks") {
+          return `ARRIVÉE SANS TÂCHE OUVERTE
+Établissement : ${alert.property}
+Logement : ${alert.unit}
+Date d'arrivée : ${alert.arrivalDate}
+Aucune tâche de nettoyage ou de préparation n'est actuellement en attente ou en cours.`;
+        }
+
         const taskList = alert.tasks
           .map(
             (task) =>
@@ -364,7 +385,7 @@ const unitContext = units?.length
           )
           .join("\n");
 
-        return `ARRIVÉE À SURVEILLER
+        return `ARRIVÉE NÉCESSITANT UNE VÉRIFICATION
 Établissement : ${alert.property}
 Logement : ${alert.unit}
 Date d'arrivée : ${alert.arrivalDate}
@@ -372,7 +393,8 @@ Tâches de préparation encore ouvertes :
 ${taskList}`;
       })
       .join("\n\n")
-  : "Aucune arrivée imminente avec des tâches de préparation encore ouvertes.";
+  : "Aucune arrivée imminente détectée.";
+
 // 7. Interroger le modèle IA
 // Date et heure actuelles
 const openai = new OpenAI({
@@ -600,7 +622,10 @@ const assistantResult = JSON.parse(
   response.output_text
 ) as AssistantResponse;
 
-return NextResponse.json(assistantResult);
+return NextResponse.json({
+  ...assistantResult,
+  operationalAlerts: arrivalPreparationAlerts,
+});
 
   } catch (error) {
   console.error("Erreur assistant IA :", error);
